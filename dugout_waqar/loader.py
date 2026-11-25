@@ -1,5 +1,6 @@
 import csv
-from dugout_waqar.models import Player, FantasyTeam
+import json
+from dugout_waqar.models import Player, FantasyTeam, find_player
 
 
 def load_players(path):
@@ -66,36 +67,17 @@ def team_from_row(row, players):
         if not player_id:
             continue
 
-        # Check whether player ID exists
-        player = players.get(player_id)
-
-        if player is None:
-            raise ValueError(
-                f"Player ID {player_id} not found in players.csv"
-            )
-
-        team.add_player(player)
+        team.add_player(find_player(players, player_id))
 
     # Read captain and vice-captain IDs
     captain_id = (row.get("captain") or "").strip()
     vice_captain_id = (row.get("vice_captain") or "").strip()
 
     # Validate captain ID
-    captain = players.get(captain_id)
-
-    if captain is None:
-        raise ValueError(
-            f"Captain ID {captain_id} not found in players.csv"
-        )
+    captain = find_player(players, captain_id)
 
     # Validate vice-captain ID
-    vice_captain = players.get(vice_captain_id)
-
-    if vice_captain is None:
-        raise ValueError(
-            f"Vice-captain ID {vice_captain_id} not found in players.csv"
-        )
-
+    vice_captain = find_player(players, vice_captain_id)
     # Assign captain and vice-captain
     team.set_captain(captain, vice_captain)
 
@@ -116,7 +98,44 @@ def load_teams(path, players):
         for row in csv.DictReader(f):
             teams.append(team_from_row(row, players))
     return teams
- 
- 
+
+
 # main.py: change the import line at the top to
 # from dugout_waqar.loader import load_players, load_teams
+
+
+def read_team_rows(path):
+    """Return the raw rows of a teams CSV file, without building any teams."""
+
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def read_team_entries(path):
+    """Return the raw entries of a teams JSON file,
+    without building any teams."""
+
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+def save_teams_json(path, teams):
+    """Write a list of FantasyTeams to a JSON file."""
+
+    data = [team.to_dict() for team in teams]
+
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
+def load_teams_json(path, players):
+    """Load teams from a JSON file and return FantasyTeam objects."""
+
+    entries = read_team_entries(path)
+
+    teams = []
+
+    for entry in entries:
+        team = FantasyTeam.from_dict(entry, players)
+        teams.append(team)
+
+    return teams
