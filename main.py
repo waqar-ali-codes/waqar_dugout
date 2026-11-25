@@ -1,5 +1,19 @@
-from dugout_waqar.loader import load_players , load_team , load_teams
-from dugout_waqar.models import FantasyTeam , League
+
+from dugout_waqar.loader import (
+    load_players,
+    load_team,
+    load_teams,
+    read_team_rows,
+    read_team_entries,
+    team_from_row,
+)
+
+from dugout_waqar.models import FantasyTeam, League
+
+from dugout_waqar.errors import (
+    InvalidTeamError,
+    PlayerNotFoundError,
+)
 
 def show_pool(players):
     """Print how many players there are per franchise and per role."""
@@ -113,12 +127,22 @@ def show_custom_test_teams(test_teams):
         else:
             print("LEGAL")
 
+def show_ranking_table(league, players):
+    """Display rejected teams and fantasy league rankings."""
 
+    # Report rejected teams one by one
 
-def show_ranking_table(league):
-    """Display all fantasy teams from lowest to highest credits."""
+    print("\nThe six teams the league office could not accept")
 
-    ranked_teams = league.rank_teams()
+    print("\n========== BAD TEAMS FROM CSV ==========")
+    for row in read_team_rows("data/bad_teams.csv"):
+        report_on_row(row, players)
+
+    print("\n========== BAD TEAMS FROM JSON ==========")
+    for entry in read_team_entries("data/bad_teams.json"):
+        report_on_json_entry(entry, players)
+
+    print("\nDone. Six CSV teams and six JSON teams were checked.")
 
     print("\n========== FANTASY LEAGUE RANKINGS ==========")
     print(
@@ -130,7 +154,7 @@ def show_ranking_table(league):
     )
     print("-" * 75)
 
-    for rank, team in enumerate(ranked_teams, start=1):
+    for rank, team in enumerate(league.rank_teams(), start=1):
         errors = team.check_rules()
         verdict = "ILLEGAL" if errors else "LEGAL"
 
@@ -141,7 +165,6 @@ def show_ranking_table(league):
             f"{team.total_credits():<10.1f}"
             f"{verdict}"
         )
-
 
 
 def main():
@@ -179,12 +202,14 @@ def main():
             print("LEGAL")
     print(f"\nSummary: {len(legal)} legal, {len(illegal)} illegal out of {len(teams)} teams")
     print("Legal teams:")
+
     for team in legal:
         print(f"  {team.team_name}")
     print("Illegal teams:")
+
     for team in illegal:
         print(f"  {team.team_name}")
-        
+
     # Display personal fantasy team
     print("\n========== MY FANTASY TEAM ==========")
 
@@ -202,7 +227,51 @@ def main():
         print("MY TEAM: LEGAL")
 
     # Display fantasy league ranking table
-    show_ranking_table(league)
+    show_ranking_table(league, players)
+
+
+def report(team_name, problems):
+    """Print one verdict. An empty list of problems means the team is legal."""
+
+    if not problems:
+        print(f"  {team_name}: LEGAL")
+        return
+
+    print(f"  {team_name}: REJECTED")
+    for problem in problems:
+        print(f"    - {problem}")
+
+
+def report_on_row(row, players):
+    """Build one team from a CSV row and say whether it is legal."""
+
+    try:
+        team = team_from_row(row, players)
+        team.validate()
+    except PlayerNotFoundError as error:
+        report(row["team_name"], [str(error)])
+    except InvalidTeamError as error:
+        report(error.team_name, error.problems)
+    else:
+        report(team.team_name, [])
+
+
+def report_on_json_entry(entry, players):
+    """Build a team from a JSON entry and report whether it is legal."""
+
+    try:
+        team = FantasyTeam.from_dict(entry, players)
+        team.validate()
+
+    except PlayerNotFoundError as error:
+        report(entry["team_name"], [str(error)])
+
+    except InvalidTeamError as error:
+        report(error.team_name, error.problems)
+
+    else:
+        report(team.team_name, [])
 
 if __name__ == "__main__":
     main()
+
