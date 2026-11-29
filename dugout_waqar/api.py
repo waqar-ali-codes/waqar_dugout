@@ -1,8 +1,14 @@
 """The Dugout web API."""
 
+from pathlib import Path
+import numpy as np
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from dugout_waqar.points import team_season_points, team_match_points
+from dugout_waqar.matches import load_match
+from dugout_waqar.tally import player_roles
 from dugout_waqar.loader import (
     load_players,
     load_teams_json,
@@ -26,6 +32,17 @@ class TeamIn(BaseModel):
 PLAYERS_CSV = "data/players.csv"
 TEAMS_JSON = "data/teams.json"
 
+
+def to_python(value):
+    """Convert NumPy values into normal Python values for JSON."""
+    if isinstance(value, dict):
+        return {key: to_python(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [to_python(item) for item in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
 app = FastAPI(
     title="Dugout API",
     version="2.0",
@@ -35,6 +52,17 @@ app = FastAPI(
 # Loaded once, when the server starts, not on every request
 players = load_players(PLAYERS_CSV)
 teams = {}
+
+# Load all match files for the fantasy season
+MATCHES_DIR = Path("data/matches")
+
+season = [
+    load_match(path)
+    for path in sorted(MATCHES_DIR.glob("match_*.json"))
+]
+
+# Create a dictionary of player names and their roles
+roles = player_roles(players)
 
 try:
     saved_teams = load_teams_json(TEAMS_JSON, players)
@@ -157,3 +185,31 @@ def get_team_credits(team_id: int):
         "total_credits": team.total_credits(),
         "remaining_credits": team.remaining_credits(),
     }
+    
+@app.get("/teams/{team_id}/points")
+def get_team_points(team_id: int):
+    """Return what a registered team has scored this season."""
+
+    if team_id not in teams:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No team registered with id {team_id}"
+        )
+
+    team = teams[team_id]
+    scored = team_season_points(team, season, roles)
+
+    # The most recent match, so that whoever reads this can see which pick is
+    # carrying the team. The engine is asked once more rather than twice over.
+    latest = team_match_points(team, season[-1], roles)["players"] if season else []
+
+    return to_python({
+        "team_id": team_id,
+        "team_name": team.team_name,
+        "owner": team.owner,
+        "matches_played": len(season),
+        "total_points": scored["total"],
+        "per_match": scored["per_match"],
+        "players": latest,
+    })
+    
