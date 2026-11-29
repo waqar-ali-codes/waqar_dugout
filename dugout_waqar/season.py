@@ -202,7 +202,55 @@ def most_runs_conceded_death(deliveries, how_many=5):
         .sort_values(ascending=False)
         .head(how_many)
     )
-    
+
+
+
+def runs_by_team(deliveries):
+    """Calculate total runs scored by each team."""
+
+    return (
+        deliveries.groupby("batting_team")["total_runs"]
+        .sum()
+        .sort_values(ascending=False)
+    )
+
+
+def batter_summary(deliveries):
+    """Show each batter's runs, balls faced and matches played."""
+
+    return (
+        deliveries.groupby("batter")
+        .agg(
+            runs=("runs_off_bat", "sum"),
+            balls_faced=("legal_ball", "sum"),
+            no_balls=("noballs", "sum"),
+            matches=("match_id", "nunique"),
+        )
+        .assign(
+            balls_faced=lambda df: df["balls_faced"] + df["no_balls"]
+        )
+        .drop(columns="no_balls")
+        .sort_values("runs", ascending=False)
+    )
+
+
+def most_runs_conceded_by_bowler(deliveries):
+    """Find bowlers who conceded the most runs."""
+
+    result = deliveries.copy()
+
+    result["bowler_runs"] = (
+        result["runs_off_bat"] + result["wides"] + result["noballs"]
+    )
+
+    return (
+        result.groupby("bowler")["bowler_runs"]
+        .sum()
+        .sort_values(ascending=False)
+    )
+
+
+
 def main():
     """Print the answer to each question, with a heading, so the output reads.
 
@@ -244,6 +292,16 @@ def main():
     
     print("\n7. Most runs conceded in death overs\n")
     print(most_runs_conceded_death(deliveries, 5))
+    
+    print("\n8. Total runs by each team\n")
+    print(runs_by_team(deliveries))
+
+    print("\n9. Batter summary\n")
+    print(batter_summary(deliveries))
+
+    print("\n10. Most runs conceded by bowler\n")
+    print(most_runs_conceded_by_bowler(deliveries).head(10))
+
 
 
 if __name__ == "__main__":
